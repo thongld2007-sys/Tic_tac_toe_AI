@@ -1053,7 +1053,7 @@ class BoardGUI:
             width=6,
         )
         size_cb.grid(row=0, column=3, sticky="ew", padx=4, pady=2)
-        size_cb.bind("<<ComboboxSelected>>", lambda _e: self.on_new_game())
+        size_cb.bind("<<ComboboxSelected>>", lambda _e: self.on_board_size_change())
 
         self.block_two_var = tk.BooleanVar(value=self.session.game_config.block_two_ends)
         ttk.Checkbutton(
@@ -1398,6 +1398,16 @@ class BoardGUI:
         self.refresh()
         if self.session.is_current_player_ai() and self.session.match_mode != "ai_vs_ai":
             self._schedule_ai_step()
+
+    def on_board_size_change(self) -> None:
+        """Chọn cỡ bàn Caro: tự chuyển sang Caro nếu đang ở Tic-Tac-Toe, rồi mở ván mới.
+
+        Bàn 3×3 luôn có cỡ 3, nên nếu giữ trò chơi là `tictactoe` thì cỡ vừa chọn bị bỏ qua
+        và người dùng không thấy gì thay đổi.
+        """
+        if self.game_type_var.get().strip() == "tictactoe":
+            self.game_type_var.set("gomoku")
+        self.on_new_game()
 
     def on_new_game(self) -> None:
         """Khởi tạo ván mới theo loại bàn cờ và cấu hình hiện tại."""

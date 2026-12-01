@@ -348,6 +348,13 @@ def test_tkinter_board_gui_widgets_when_display_available() -> None:
         assert gui.on_undo() == 2
         assert gui.session.state.move_count() == 0
 
+        # Chọn cỡ bàn khi đang ở Tic-Tac-Toe: tự chuyển sang Caro thay vì giữ bàn 3×3
+        gui.board_size_var.set("15")
+        gui.on_board_size_change()
+        assert gui.game_type_var.get() == "gomoku"
+        assert isinstance(gui.session.state, Gomoku)
+        assert gui.session.state.size == 15
+
         # Kiểm tra chuyển sang bàn Caro 9×9 và đổi thuật toán từ các biến UI
         gui.game_type_var.set("gomoku")
         gui.board_size_var.set("9")

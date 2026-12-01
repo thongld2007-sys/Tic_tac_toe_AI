@@ -1,0 +1,18 @@
+# Đo từng cải tiến tìm kiếm của Alpha-Beta caro: bản bật cải tiến (A) đấu bản gốc (B),
+# caro 15×15, 1 s/nước, 100 ván mỗi cặp, đổi bên đi trước, 2 nước mở đầu ngẫu nhiên dùng chung.
+#   0: lượng giá theo mối đe dọa (thưởng nước đôi)   1: PVS + LMR   2: cả hai cùng bật
+# (Bản thử cửa sổ hẹp — aspiration — thua 10/50 ván ở lần đo đầu nên đã bỏ khỏi code.)
+# Chạy: python -m experiments.run configs/p6_ab_upgrades_15x15.yaml --workers 15
+name: p6_ab_upgrades_15x15
+seed: 2027
+games: 100
+swap_first: true
+opening_plies: 2
+game: {type: gomoku, size: 15}
+matchups:
+  - a: {type: alphabeta_gomoku, use_threat_eval: true, budget: {time_s: 1.0}}
+    b: {type: alphabeta_gomoku, budget: {time_s: 1.0}}
+  - a: {type: alphabeta_gomoku, use_pvs: true, budget: {time_s: 1.0}}
+    b: {type: alphabeta_gomoku, budget: {time_s: 1.0}}
+  - a: {type: alphabeta_gomoku, use_threat_eval: true, use_pvs: true, budget: {time_s: 1.0}}
+    b: {type: alphabeta_gomoku, budget: {time_s: 1.0}}

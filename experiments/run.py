@@ -167,6 +167,8 @@ ALPHABETA_GOMOKU_PARAMS = (
     "use_iterative_deepening",
     "use_tt",
     "use_threat_search",
+    "use_threat_eval",
+    "use_pvs",
 )
 
 

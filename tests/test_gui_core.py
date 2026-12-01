@@ -385,6 +385,7 @@ def test_gui_turns_on_threat_search_and_accepts_uct_variant() -> None:
     ab, _ = build_agent_for_state("alphabeta_gomoku", gomoku)
     assert isinstance(ab, AlphaBetaGomoku)
     assert ab.use_threat_search is True  # GUI bật sẵn chuỗi bốn để máy chơi mạnh hơn
+    assert ab.use_threat_eval is True and ab.use_pvs is True
     ab_off, _ = build_agent_for_state(
         {"type": "alphabeta_gomoku", "use_threat_search": False}, gomoku
     )

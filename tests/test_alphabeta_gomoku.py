@@ -414,3 +414,54 @@ def test_threat_search_blocks_opponent_winning_line() -> None:
     move = agent.select_move(state, Budget(time_s=1.0))
     state.play(move)
     assert find_vcf(state.board, PLAYER_O) is None
+
+
+# ---------------------------------------------------------------------------
+# Lượng giá theo mối đe dọa và PVS/LMR
+# ---------------------------------------------------------------------------
+
+
+def test_threat_evaluate_rewards_threats_by_side_to_move() -> None:
+    from src.agents.alphabeta_gomoku import threat_evaluate
+    from src.eval.patterns import evaluate
+
+    quiet = _position([(7, 7), (9, 9)], [(0, 0), (14, 14)])
+    assert threat_evaluate(quiet.board, PLAYER_X) == pytest.approx(evaluate(quiet.board, PLAYER_X))
+
+    # X có bốn và tới lượt X: thắng ở nước này, điểm phải rất cao.
+    four = _position([(7, 3), (7, 4), (7, 5), (7, 6)], [(0, 0), (0, 14), (14, 0), (14, 14)])
+    assert threat_evaluate(four.board, PLAYER_X) > evaluate(four.board, PLAYER_X) + 100_000
+
+    # O (vừa đi) có bốn hở, tới lượt X: X không chặn được cả hai đầu.
+    open_four = _position([(0, 0), (0, 14), (14, 0), (14, 14)], [(7, 4), (7, 5), (7, 6), (7, 7)])
+    assert open_four.current_player() == PLAYER_X
+    base = evaluate(open_four.board, PLAYER_X)
+    assert threat_evaluate(open_four.board, PLAYER_X) < base - 100_000
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_pvs_without_reduction_returns_same_value(seed: int) -> None:
+    """Ở độ sâu 2 chưa có LMR, PVS chỉ đổi cửa sổ tìm kiếm nên giá trị gốc phải y hệt."""
+    import random
+
+    rng = random.Random(seed)
+    state = Gomoku(size=11)
+    for _ in range(8):
+        state.play(rng.choice(state.candidate_moves(1)))
+    plain = AlphaBetaGomoku(use_tt=False)
+    pvs = AlphaBetaGomoku(use_tt=False, use_pvs=True)
+    plain.select_move(state, Budget(depth=2))
+    pvs.select_move(state, Budget(depth=2))
+    assert pvs.last_value == pytest.approx(plain.last_value)
+
+
+def test_search_upgrades_flags() -> None:
+    agent = AlphaBetaGomoku(use_threat_eval=True, use_pvs=True)
+    params = agent.get_params()
+    assert params["use_threat_eval"] is True and params["use_pvs"] is True
+    assert AlphaBetaGomoku().get_params()["use_pvs"] is False
+    state = _position([(7, 7), (8, 8)], [(7, 8), (6, 6)])
+    move = agent.select_move(state, Budget(depth=3))
+    assert move in state.legal_moves()
+    with pytest.raises(ValueError):
+        AlphaBetaGomoku(use_pvs="yes")  # type: ignore[arg-type]

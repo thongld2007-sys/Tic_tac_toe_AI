@@ -12,6 +12,11 @@ Các kỹ thuật tích hợp:
   4. Tìm kiếm sâu dần (Iterative Deepening) tuân thủ ngân sách `Budget(depth, time_s)`.
   5. Bảng chuyển vị Zobrist (Transposition Table — TT) với cờ EXACT / LOWERBOUND / UPPERBOUND.
 
+Thử nghiệm P6.2 bị loại:
+  - VCT (ba hở và mọi nước phòng thủ, tối đa 8% thời gian) thắng 52/100 ván
+    ở seed 2026 và 42/100 ở seed 2029 trước threat_evaluate + PVS, dưới ngưỡng 58%.
+    Bản thử nằm trong experiments/rejected/p6_vct.patch để tái lập CSV; đã bỏ khỏi agent.
+
 Ghi chú thiết kế:
   - Agent hoàn toàn tất định (không dùng nguồn ngẫu nhiên); khi cho hai agent tất định đấu
     nhau trong runner cần đặt `opening_plies >= 2` để đa dạng hóa thế cờ mở đầu.

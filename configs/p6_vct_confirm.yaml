@@ -1,0 +1,20 @@
+# Bản thử bị loại. Áp dụng experiments/rejected/p6_vct.patch trên main 7e68231
+# trong checkout riêng trước khi chạy lại cấu hình này.
+name: p6_vct_confirm
+seed: 2029
+games: 100
+swap_first: true
+opening_plies: 2
+game: {type: gomoku, size: 15}
+matchups:
+  - a:
+      type: alphabeta_gomoku
+      use_threat_eval: true
+      use_pvs: true
+      use_vct: true
+      budget: {time_s: 1.0}
+    b:
+      type: alphabeta_gomoku
+      use_threat_eval: true
+      use_pvs: true
+      budget: {time_s: 1.0}

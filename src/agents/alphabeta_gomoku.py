@@ -17,6 +17,10 @@ Thử nghiệm P6.2 bị loại:
     ở seed 2026 và 42/100 ở seed 2029 trước threat_evaluate + PVS, dưới ngưỡng 58%.
     Bản thử nằm trong experiments/rejected/p6_vct.patch để tái lập CSV; đã bỏ khỏi agent.
 
+  - Kiểm tra thắng bằng list đạt cùng nước/giá trị/1 470 nút trên 20 thế độ sâu 2;
+    tốc độ 2 751 -> 3 035 nút/s (+10,3%), nhưng chỉ thắng 46/100 và 55/100 ván
+    ở seed 2026/2029, dưới 58%. Đã bỏ; tái lập bằng p6_fast_board.patch trên 1285999.
+
 Ghi chú thiết kế:
   - Agent hoàn toàn tất định (không dùng nguồn ngẫu nhiên); khi cho hai agent tất định đấu
     nhau trong runner cần đặt `opening_plies >= 2` để đa dạng hóa thế cờ mở đầu.

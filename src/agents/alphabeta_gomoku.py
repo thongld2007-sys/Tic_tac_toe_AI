@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from src.agents.base import Agent, Budget
-from src.eval.patterns import FIVE_SCORE, evaluate
+from src.eval.patterns import _LEVELS, _WEIGHTS, FIVE_SCORE, _count_both, evaluate
 from src.games.base import DRAW, EMPTY, Board, GameState, Move
 
 WIN_SCORE: Final[float] = FIVE_SCORE
@@ -99,15 +99,19 @@ def _completes_win_at(
 
 
 def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int) -> float:
-    """Đánh giá nhanh O(1) tiềm năng của một hướng đi qua `(r, c)` khi `player` đánh vào đó."""
-    n = board.shape[0]
+    """Đánh giá nhanh O(1) tiềm năng của một hướng đi qua `(r, c)` khi `player` đánh vào đó.
+
+    `board` là mảng numpy hoặc list các hàng (`board.tolist()`); list nhanh hơn nhiều khi
+    gọi lặp lại, vì đọc từng ô của mảng numpy trong vòng lặp Python rất chậm.
+    """
+    n = len(board)
     opponent = -player
 
     back = 0
     while (
         0 <= r - (back + 1) * dr < n
         and 0 <= c - (back + 1) * dc < n
-        and board[r - (back + 1) * dr, c - (back + 1) * dc] == player
+        and board[r - (back + 1) * dr][c - (back + 1) * dc] == player
     ):
         back += 1
 
@@ -115,7 +119,7 @@ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int)
     while (
         0 <= r + (fwd + 1) * dr < n
         and 0 <= c + (fwd + 1) * dc < n
-        and board[r + (fwd + 1) * dr, c + (fwd + 1) * dc] == player
+        and board[r + (fwd + 1) * dr][c + (fwd + 1) * dc] == player
     ):
         fwd += 1
 
@@ -123,8 +127,8 @@ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int)
     br, bc = r - (back + 1) * dr, c - (back + 1) * dc
     fr, fc = r + (fwd + 1) * dr, c + (fwd + 1) * dc
 
-    left_open = 0 <= br < n and 0 <= bc < n and board[br, bc] == EMPTY
-    right_open = 0 <= fr < n and 0 <= fc < n and board[fr, fc] == EMPTY
+    left_open = 0 <= br < n and 0 <= bc < n and board[br][bc] == EMPTY
+    right_open = 0 <= fr < n and 0 <= fc < n and board[fr][fc] == EMPTY
 
     # Kiểm tra khả năng nhảy 1 ô trống (mẫu đứt quãng như XXX_X, _XX_X_)
     gap_left = 0
@@ -132,7 +136,7 @@ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int)
         while (
             0 <= br - (gap_left + 1) * dr < n
             and 0 <= bc - (gap_left + 1) * dc < n
-            and board[br - (gap_left + 1) * dr, bc - (gap_left + 1) * dc] == player
+            and board[br - (gap_left + 1) * dr][bc - (gap_left + 1) * dc] == player
         ):
             gap_left += 1
 
@@ -141,7 +145,7 @@ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int)
         while (
             0 <= fr + (gap_right + 1) * dr < n
             and 0 <= fc + (gap_right + 1) * dc < n
-            and board[fr + (gap_right + 1) * dr, fc + (gap_right + 1) * dc] == player
+            and board[fr + (gap_right + 1) * dr][fc + (gap_right + 1) * dc] == player
         ):
             gap_right += 1
 
@@ -149,8 +153,8 @@ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int)
     effective_run = run + max(gap_left, gap_right)
 
     if run >= 5:
-        left_opp = 0 <= br < n and 0 <= bc < n and board[br, bc] == opponent
-        right_opp = 0 <= fr < n and 0 <= fc < n and board[fr, fc] == opponent
+        left_opp = 0 <= br < n and 0 <= bc < n and board[br][bc] == opponent
+        right_opp = 0 <= fr < n and 0 <= fc < n and board[fr][fc] == opponent
         return 500_000.0 if not (left_opp and right_opp) else 50_000.0
     if run == 4:
         if open_ends == 2:
@@ -179,7 +183,7 @@ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int)
 def score_move_local(board: Board, move: Move, player: int) -> float:
     """Chấm điểm nhanh O(1) cho `move` kết hợp tấn công (`player`) và phòng thủ (`-player`)."""
     r, c = move
-    n = board.shape[0]
+    n = len(board)
     center = (n - 1) * 0.5
     center_bias = max(0.0, n - (abs(r - center) + abs(c - center))) * 0.1
 
@@ -190,6 +194,46 @@ def score_move_local(board: Board, move: Move, player: int) -> float:
         defense += _line_potential(board, r, c, dr, dc, -player)
 
     return attack + 0.9 * defense + center_bias
+
+
+# ---------------------------------------------------------------------------
+# Lượng giá theo mối đe dọa (thưởng nước đôi)
+# ---------------------------------------------------------------------------
+#
+# `evaluate` cộng điểm từng mẫu riêng lẻ, nên không biết rằng hai đe dọa cùng lúc (bốn + ba hở,
+# hai ba hở) là thắng chắc, cũng không phân biệt ai đang được đi. Hàm dưới đây giữ nguyên điểm
+# mẫu của `evaluate` rồi cộng thêm theo các quy tắc đe dọa của caro, xét bên sắp đi trước.
+
+_I_OPEN_FOUR, _I_FOUR, _I_OPEN_THREE = (
+    _LEVELS.index(k) for k in ("open_four", "four", "open_three")
+)
+_THREAT_WIN: Final[float] = 0.4 * FIVE_SCORE  # thắng chắc sau vài nước
+_THREAT_STRONG: Final[float] = 0.1 * FIVE_SCORE  # gần như thắng nếu đối thủ không phản công
+
+
+def threat_evaluate(board: Board, player: int, block_two_ends: bool = False) -> float:
+    """Điểm mẫu của `evaluate` cộng thưởng/phạt theo mối đe dọa; `player` là bên sắp đi."""
+    totals_x, totals_o = _count_both(board, block_two_ends)
+    me, opp = (totals_x, totals_o) if player > 0 else (totals_o, totals_x)
+    if me[0] > 0:
+        return float(FIVE_SCORE)
+    if opp[0] > 0:
+        return -float(FIVE_SCORE)
+    base = float(sum(_WEIGHTS[name] * (me[i] - opp[i]) for i, name in enumerate(_LEVELS)))
+
+    my_fours = me[_I_OPEN_FOUR] + me[_I_FOUR]
+    opp_fours = opp[_I_OPEN_FOUR] + opp[_I_FOUR]
+    if my_fours > 0:
+        return base + _THREAT_WIN  # mình đi trước và đã có bốn: thắng ở nước này
+    if opp[_I_OPEN_FOUR] > 0 or opp_fours >= 2:
+        return base - _THREAT_WIN  # đối thủ có hai ô thắng: không chặn hết được
+    if opp_fours == 1:
+        return base  # buộc phải chặn bốn của đối thủ, chưa rõ hơn kém
+    if me[_I_OPEN_THREE] > 0:
+        return base + _THREAT_STRONG  # đi thành bốn hở ở nước này
+    if opp[_I_OPEN_THREE] >= 2:
+        return base - _THREAT_STRONG  # hai ba hở của đối thủ: chỉ chặn được một
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -338,6 +382,8 @@ class AlphaBetaGomoku(Agent):
         use_iterative_deepening: bool = True,
         use_tt: bool = True,
         use_threat_search: bool = False,
+        use_threat_eval: bool = False,
+        use_pvs: bool = False,
     ) -> None:
         super().__init__()
         self.radius = _check_positive_int("radius", radius)
@@ -356,6 +402,10 @@ class AlphaBetaGomoku(Agent):
         self.use_tt = _check_bool("use_tt", use_tt)
         # Mặc định tắt để các thực nghiệm đã công bố (T2, T7) chạy lại cho đúng số cũ.
         self.use_threat_search = _check_bool("use_threat_search", use_threat_search)
+        # Hai cải tiến dưới đây cũng tắt mặc định, bật riêng từng cái để đo. Bản thử cửa sổ
+        # hẹp (aspiration) thua 10/50 ván trước bản gốc nên đã bỏ.
+        self.use_threat_eval = _check_bool("use_threat_eval", use_threat_eval)
+        self.use_pvs = _check_bool("use_pvs", use_pvs)
 
         self.last_value: float | None = None
         self._tt: dict[int, TTEntry] = {}
@@ -377,6 +427,8 @@ class AlphaBetaGomoku(Agent):
             "use_iterative_deepening": self.use_iterative_deepening,
             "use_tt": self.use_tt,
             "use_threat_search": self.use_threat_search,
+            "use_threat_eval": self.use_threat_eval,
+            "use_pvs": self.use_pvs,
         }
 
     def clear_table(self) -> None:
@@ -410,6 +462,7 @@ class AlphaBetaGomoku(Agent):
             return moves
 
         board = state.board
+        grid = board.tolist()  # đọc ô trên list nhanh hơn numpy
         player = state.current_player()
         opponent = -player
 
@@ -443,7 +496,7 @@ class AlphaBetaGomoku(Agent):
             if m == tt_move:
                 return 1e12
             bonus = 5e8 if m in killers else 0.0
-            return bonus + score_move_local(board, m, player)
+            return bonus + score_move_local(grid, m, player)
 
         ordered = sorted(moves, key=move_priority, reverse=True)
         if (
@@ -481,7 +534,8 @@ class AlphaBetaGomoku(Agent):
         if depth <= 0:
             if self._deadline is not None and time.perf_counter() >= self._deadline:
                 raise _SearchTimeout
-            return evaluate(state.board, state.current_player(), block_two_ends=block_two_ends)
+            leaf = threat_evaluate if self.use_threat_eval else evaluate
+            return leaf(state.board, state.current_player(), block_two_ends=block_two_ends)
 
         alpha_orig = alpha
         state_hash = state.hash()
@@ -509,18 +563,23 @@ class AlphaBetaGomoku(Agent):
         best_val = -float("inf")
         best_move: Move | None = moves[0]
 
-        for m in moves:
+        for i, m in enumerate(moves):
             state.play(m)
             try:
-                val = -self._negamax(
-                    state,
-                    depth - 1,
-                    -beta,
-                    -alpha,
-                    ply + 1,
-                    win_length,
-                    block_two_ends,
-                )
+                if self.use_pvs and i > 0:
+                    val = self._pvs_child(
+                        state, depth, alpha, beta, ply, i, win_length, block_two_ends
+                    )
+                else:
+                    val = -self._negamax(
+                        state,
+                        depth - 1,
+                        -beta,
+                        -alpha,
+                        ply + 1,
+                        win_length,
+                        block_two_ends,
+                    )
             finally:
                 state.undo()
 
@@ -552,6 +611,36 @@ class AlphaBetaGomoku(Agent):
 
         return best_val
 
+    def _pvs_child(
+        self,
+        state: GameState,
+        depth: int,
+        alpha: float,
+        beta: float,
+        ply: int,
+        index: int,
+        win_length: int,
+        block_two_ends: bool,
+    ) -> float:
+        """Giá trị của nước thứ `index` (đã `play`) theo PVS + giảm độ sâu cho nước xếp cuối.
+
+        Nước đầu đã cho cận alpha; các nước sau chỉ cần chứng minh không tốt hơn, nên tìm với
+        cửa sổ rỗng (alpha, alpha + 1), và nông hơn một tầng nếu xếp từ thứ 4 trở đi ở độ sâu
+        >= 3 (LMR). Chỉ khi nước đó có vẻ tốt hơn mới tìm lại đầy đủ.
+        """
+        reduce = 1 if index >= 4 and depth >= 3 else 0
+        child = ply + 1
+        val = -self._negamax(
+            state, depth - 1 - reduce, -alpha - 1.0, -alpha, child, win_length, block_two_ends
+        )
+        if val > alpha and reduce:
+            val = -self._negamax(
+                state, depth - 1, -alpha - 1.0, -alpha, child, win_length, block_two_ends
+            )
+        if alpha < val < beta:
+            val = -self._negamax(state, depth - 1, -beta, -alpha, child, win_length, block_two_ends)
+        return val
+
     def _search_root(
         self,
         state: GameState,
@@ -559,10 +648,10 @@ class AlphaBetaGomoku(Agent):
         root_moves: list[Move],
         win_length: int,
         block_two_ends: bool,
+        alpha: float = -float("inf"),
+        beta: float = float("inf"),
     ) -> tuple[Move, float, list[Move]]:
         """Duyệt tại nút gốc, trả về `(best_move, best_val, new_ordered_root_moves)`."""
-        alpha = -float("inf")
-        beta = float("inf")
         best_move = root_moves[0]
         best_val = -float("inf")
         scored_moves: list[tuple[float, Move]] = []
@@ -575,15 +664,27 @@ class AlphaBetaGomoku(Agent):
 
             state.play(m)
             try:
-                val = -self._negamax(
-                    state,
-                    depth - 1,
-                    -beta,
-                    -alpha,
-                    1,
-                    win_length,
-                    block_two_ends,
-                )
+                if self.use_pvs and scored_moves:
+                    val = self._pvs_child(
+                        state,
+                        depth,
+                        alpha,
+                        beta,
+                        0,
+                        len(scored_moves),
+                        win_length,
+                        block_two_ends,
+                    )
+                else:
+                    val = -self._negamax(
+                        state,
+                        depth - 1,
+                        -beta,
+                        -alpha,
+                        1,
+                        win_length,
+                        block_two_ends,
+                    )
             finally:
                 state.undo()
 
@@ -739,11 +840,7 @@ class AlphaBetaGomoku(Agent):
         for d in depths:
             try:
                 move_d, val_d, root_moves = self._search_root(
-                    state,
-                    d,
-                    root_moves,
-                    win_length,
-                    block_two_ends,
+                    state, d, root_moves, win_length, block_two_ends
                 )
                 best_move = move_d
                 best_val = val_d

@@ -1,0 +1,12 @@
+# Xác nhận lại tổ hợp lượng giá theo đe dọa + PVS/LMR (A) đấu Alpha-Beta gốc (B) với seed mới,
+# caro 15×15, 1 s/nước, 100 ván mỗi cặp, đổi bên đi trước, 2 nước mở đầu ngẫu nhiên dùng chung.
+# Chạy: python -m experiments.run configs/p6_ab_combo_confirm.yaml --workers 15
+name: p6_ab_combo_confirm
+seed: 2028
+games: 100
+swap_first: true
+opening_plies: 2
+game: {type: gomoku, size: 15}
+matchups:
+  - a: {type: alphabeta_gomoku, use_threat_eval: true, use_pvs: true, budget: {time_s: 1.0}}
+    b: {type: alphabeta_gomoku, budget: {time_s: 1.0}}

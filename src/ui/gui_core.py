@@ -184,6 +184,10 @@ class PlayerConfig:
     use_tt: bool = True
     # Tìm chuỗi bốn liên tiếp (VCF) trước Alpha-Beta Caro: bật sẵn để máy chơi mạnh hơn
     use_threat_search: bool = True
+    # Lượng giá theo mối đe dọa + PVS/LMR: bật cùng nhau thắng Alpha-Beta gốc 122/200 ván
+    # (caro 15×15, 1 s/nước); bật riêng từng cái thì không hơn. Không có ô trên giao diện.
+    use_threat_eval: bool = True
+    use_pvs: bool = True
     # Seed ngẫu nhiên
     seed: int = 42
 
@@ -286,6 +290,8 @@ class PlayerConfig:
             "use_iterative_deepening",
             "use_tt",
             "use_threat_search",
+            "use_threat_eval",
+            "use_pvs",
         ):
             val = getattr(self, flag_name)
             if not isinstance(val, bool):
@@ -382,6 +388,8 @@ def build_agent_for_state(
                     use_iterative_deepening=cfg.use_iterative_deepening,
                     use_tt=cfg.use_tt,
                     use_threat_search=cfg.use_threat_search,
+                    use_threat_eval=cfg.use_threat_eval,
+                    use_pvs=cfg.use_pvs,
                 ),
                 budget,
             )
@@ -399,6 +407,8 @@ def build_agent_for_state(
                 use_iterative_deepening=cfg.use_iterative_deepening,
                 use_tt=cfg.use_tt,
                 use_threat_search=cfg.use_threat_search,
+                use_threat_eval=cfg.use_threat_eval,
+                use_pvs=cfg.use_pvs,
             ),
             budget,
         )

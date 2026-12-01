@@ -1,0 +1,15 @@
+# Đo hiệu quả tìm chuỗi bốn liên tiếp (VCF): Alpha-Beta có VCF (A) đấu Alpha-Beta thường (B)
+# trên caro 15×15, 50 ván mỗi cặp, đổi bên đi trước, 2 nước mở đầu ngẫu nhiên dùng chung.
+# Cặp 1: độ sâu 3 (cấu hình mặc định của GUI). Cặp 2: 1 s/nước.
+# Chạy: python -m experiments.run configs/p6_vcf_ab_15x15.yaml --workers 15
+name: p6_vcf_ab_15x15
+seed: 2026
+games: 50
+swap_first: true
+opening_plies: 2
+game: {type: gomoku, size: 15}
+matchups:
+  - a: {type: alphabeta_gomoku, radius: 2, max_candidates: 16, use_threat_search: true, budget: {depth: 3}}
+    b: {type: alphabeta_gomoku, radius: 2, max_candidates: 16, use_threat_search: false, budget: {depth: 3}}
+  - a: {type: alphabeta_gomoku, radius: 2, max_candidates: 16, use_threat_search: true, budget: {time_s: 1.0}}
+    b: {type: alphabeta_gomoku, radius: 2, max_candidates: 16, use_threat_search: false, budget: {time_s: 1.0}}

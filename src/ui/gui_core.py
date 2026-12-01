@@ -167,8 +167,10 @@ class PlayerConfig:
     # Tham số MCTS
     c: float = math.sqrt(2.0)
     selection: str = "robust"
-    uct_variant: str = "standard"
-    rollout: str = "l2"
+    # Mặc định mạnh nhất đã đo: L4-B4 + progressive bias thắng L2 + UCT chuẩn 53/60 ván
+    # trên caro 9×9 (1 000 vòng lặp), vẫn hòa 100/100 ván với Minimax hoàn hảo trên 3×3.
+    uct_variant: str = "progressive_bias"
+    rollout: str = "l4_b4"
     rollout_depth: int | None = None
     use_candidates: bool = True
     candidate_radius: int = 2
@@ -180,6 +182,8 @@ class PlayerConfig:
     use_move_ordering: bool = True
     use_iterative_deepening: bool = True
     use_tt: bool = True
+    # Tìm chuỗi bốn liên tiếp (VCF) trước Alpha-Beta Caro: bật sẵn để máy chơi mạnh hơn
+    use_threat_search: bool = True
     # Seed ngẫu nhiên
     seed: int = 42
 
@@ -281,6 +285,7 @@ class PlayerConfig:
             "use_move_ordering",
             "use_iterative_deepening",
             "use_tt",
+            "use_threat_search",
         ):
             val = getattr(self, flag_name)
             if not isinstance(val, bool):
@@ -376,6 +381,7 @@ def build_agent_for_state(
                     use_move_ordering=cfg.use_move_ordering,
                     use_iterative_deepening=cfg.use_iterative_deepening,
                     use_tt=cfg.use_tt,
+                    use_threat_search=cfg.use_threat_search,
                 ),
                 budget,
             )
@@ -392,6 +398,7 @@ def build_agent_for_state(
                 use_move_ordering=cfg.use_move_ordering,
                 use_iterative_deepening=cfg.use_iterative_deepening,
                 use_tt=cfg.use_tt,
+                use_threat_search=cfg.use_threat_search,
             ),
             budget,
         )
@@ -1242,7 +1249,24 @@ class BoardGUI:
             flags_frame,
             text="Sâu dần (ID)",
             variable=vars_map["use_iterative_deepening"],
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        vars_map["use_threat_search"] = tk.BooleanVar(value=cfg.use_threat_search)
+        ttk.Checkbutton(
+            flags_frame,
+            text="Chuỗi bốn (VCF)",
+            variable=vars_map["use_threat_search"],
         ).pack(side=tk.LEFT)
+
+        ttk.Label(tab, text="Biến thể UCT:").grid(row=7, column=0, sticky="w", pady=2)
+        vars_map["uct_variant"] = tk.StringVar(value=cfg.uct_variant)
+        ttk.Combobox(
+            tab,
+            textvariable=vars_map["uct_variant"],
+            values=list(UCT_VARIANTS),
+            state="readonly",
+            width=16,
+        ).grid(row=7, column=1, sticky="ew", padx=4, pady=2)
 
         return vars_map
 
@@ -1308,6 +1332,8 @@ class BoardGUI:
             v["reuse_tree"].set(cfg.reuse_tree)
             v["use_tt"].set(cfg.use_tt)
             v["use_iterative_deepening"].set(cfg.use_iterative_deepening)
+            v["use_threat_search"].set(cfg.use_threat_search)
+            v["uct_variant"].set(cfg.uct_variant)
 
     def _read_player_config_from_ui(self, player: int) -> PlayerConfig:
         base = self.session.players[player]
@@ -1338,6 +1364,8 @@ class BoardGUI:
             reuse_tree=bool(v["reuse_tree"].get()),
             use_tt=bool(v["use_tt"].get()),
             use_iterative_deepening=bool(v["use_iterative_deepening"].get()),
+            use_threat_search=bool(v["use_threat_search"].get()),
+            uct_variant=v["uct_variant"].get().strip(),
             seed=int(seed_str) if seed_str else 42,
         )
 
@@ -1801,8 +1829,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--rollout",
         type=str,
-        default="l2",
-        help="Chính sách rollout cho MCTS: l0, l1, l2, random (mặc định: l2).",
+        default="l4_b4",
+        help="Chính sách rollout cho MCTS: l0–l4, l2_b4, l3_b4, l4_b4, random (mặc định: l4_b4).",
+    )
+    parser.add_argument(
+        "--uct-variant",
+        choices=UCT_VARIANTS,
+        default="progressive_bias",
+        help="Công thức UCT của MCTS (mặc định: progressive_bias).",
     )
     parser.add_argument(
         "--selection",
@@ -1837,6 +1871,7 @@ def create_session_from_args(args: argparse.Namespace) -> GameSession:
         "depth": args.depth,
         "c": args.c,
         "rollout": args.rollout,
+        "uct_variant": args.uct_variant,
         "selection": args.selection,
     }
     px = PlayerConfig(agent_type=args.x_agent, **common_kwargs)

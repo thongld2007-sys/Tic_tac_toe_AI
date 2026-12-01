@@ -192,6 +192,124 @@ def score_move_local(board: Board, move: Move, player: int) -> float:
     return attack + 0.9 * defense + center_bias
 
 
+# ---------------------------------------------------------------------------
+# Tìm kiếm chuỗi bốn liên tiếp (VCF — Victory by Continuous Fours)
+# ---------------------------------------------------------------------------
+#
+# Bên tấn công chỉ đi những nước tạo "bốn" (đi thêm một nước nữa là thắng), nên bên phòng thủ
+# buộc phải chặn đúng một ô. Nếu đi tiếp như vậy tới khi tạo được hai ô thắng cùng lúc (bốn hở
+# hoặc nước đôi 4-4) thì thắng chắc. Vì mỗi nước của bên phòng thủ là bắt buộc, cây tìm kiếm
+# rất hẹp và nhìn sâu được hơn nhiều so với Alpha-Beta thường trong cùng thời gian.
+
+
+class _VCFBudgetExceeded(Exception):
+    """Hết số nút hoặc hết giờ cho tìm kiếm VCF."""
+
+
+def _win_cells(
+    board: Board, cells: list[Move], player: int, win_length: int, block_two_ends: bool
+) -> list[Move]:
+    """Các ô trống trong `cells` mà `player` đặt vào là thắng ngay."""
+    return [
+        (r, c)
+        for r, c in cells
+        if board[r, c] == EMPTY
+        and _completes_win_at(board, r, c, player, win_length, block_two_ends)
+    ]
+
+
+def _neighbourhood(board: Board, player: int, radius: int) -> list[Move]:
+    """Ô trống cách một quân của `player` không quá `radius` ô (khoảng cách Chebyshev)."""
+    n = board.shape[0]
+    rows, cols = (board == player).nonzero()
+    seen: set[Move] = set()
+    out: list[Move] = []
+    for r0, c0 in zip(rows.tolist(), cols.tolist(), strict=True):
+        for r in range(max(0, r0 - radius), min(n, r0 + radius + 1)):
+            for c in range(max(0, c0 - radius), min(n, c0 + radius + 1)):
+                if board[r, c] == EMPTY and (r, c) not in seen:
+                    seen.add((r, c))
+                    out.append((r, c))
+    return out
+
+
+def _has_immediate_win(board: Board, player: int, win_length: int, block_two_ends: bool) -> bool:
+    """`player` có ô nào đặt vào là thắng ngay không (ô thắng luôn kề một quân của mình)."""
+    near = _neighbourhood(board, player, 1)
+    return bool(_win_cells(board, near, player, win_length, block_two_ends))
+
+
+def _cells_on_lines(board: Board, r: int, c: int, reach: int) -> list[Move]:
+    """Các ô trên 4 đường đi qua `(r, c)`, cách nó không quá `reach` ô."""
+    n = board.shape[0]
+    out: list[Move] = []
+    for dr, dc in _DIRECTIONS:
+        for k in range(-reach, reach + 1):
+            if k == 0:
+                continue
+            rr, cc = r + k * dr, c + k * dc
+            if 0 <= rr < n and 0 <= cc < n:
+                out.append((rr, cc))
+    return out
+
+
+def find_vcf(
+    board: Board,
+    player: int,
+    *,
+    win_length: int = 5,
+    block_two_ends: bool = False,
+    max_depth: int = 12,
+    max_nodes: int = 20_000,
+    deadline: float | None = None,
+) -> Move | None:
+    """Nước đầu của một chuỗi bốn liên tiếp đưa `player` tới thắng chắc, hoặc `None`.
+
+    `player` là bên sắp đi trên `board`. Hàm không sửa `board` (làm việc trên bản sao). Trả về
+    `None` khi không tìm thấy trong `max_depth` nước tấn công, `max_nodes` nút hoặc trước
+    `deadline` (giá trị của `time.perf_counter()`).
+    """
+    work = board.copy()
+    opponent = -player
+    nodes = 0
+
+    def search(depth: int) -> Move | None:
+        nonlocal nodes
+        nodes += 1
+        if nodes > max_nodes or (deadline is not None and time.perf_counter() > deadline):
+            raise _VCFBudgetExceeded
+        for r, c in _neighbourhood(work, player, 2):
+            work[r, c] = player
+            line = _cells_on_lines(work, r, c, 4)
+            wins = _win_cells(work, line, player, win_length, block_two_ends)
+            found = False
+            if wins and not _has_immediate_win(work, opponent, win_length, block_two_ends):
+                if len(wins) >= 2:
+                    found = True  # bốn hở hoặc nước đôi: không chặn được cả hai ô
+                elif depth > 1:
+                    br, bc = wins[0]
+                    work[br, bc] = opponent  # bên phòng thủ buộc phải chặn đúng ô này
+                    if not _has_immediate_win(work, opponent, win_length, block_two_ends):
+                        found = search(depth - 1) is not None
+                    work[br, bc] = EMPTY
+            work[r, c] = EMPTY
+            if found:
+                return (r, c)
+        return None
+
+    if _has_immediate_win(work, opponent, win_length, block_two_ends):
+        return None  # đối thủ đang dọa thắng: phải chặn trước, không tấn công được
+    try:
+        # Làm sâu dần: chuỗi thắng ngắn nhất được tìm thấy trước.
+        for depth in range(1, max_depth + 1):
+            move = search(depth)
+            if move is not None:
+                return move
+    except _VCFBudgetExceeded:
+        return None
+    return None
+
+
 def _check_positive_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} phải là số nguyên >= 1, nhận được {value!r}")
@@ -219,6 +337,7 @@ class AlphaBetaGomoku(Agent):
         use_move_ordering: bool = True,
         use_iterative_deepening: bool = True,
         use_tt: bool = True,
+        use_threat_search: bool = False,
     ) -> None:
         super().__init__()
         self.radius = _check_positive_int("radius", radius)
@@ -235,6 +354,8 @@ class AlphaBetaGomoku(Agent):
             "use_iterative_deepening", use_iterative_deepening
         )
         self.use_tt = _check_bool("use_tt", use_tt)
+        # Mặc định tắt để các thực nghiệm đã công bố (T2, T7) chạy lại cho đúng số cũ.
+        self.use_threat_search = _check_bool("use_threat_search", use_threat_search)
 
         self.last_value: float | None = None
         self._tt: dict[int, TTEntry] = {}
@@ -255,6 +376,7 @@ class AlphaBetaGomoku(Agent):
             "use_move_ordering": self.use_move_ordering,
             "use_iterative_deepening": self.use_iterative_deepening,
             "use_tt": self.use_tt,
+            "use_threat_search": self.use_threat_search,
         }
 
     def clear_table(self) -> None:
@@ -506,6 +628,41 @@ class AlphaBetaGomoku(Agent):
 
         return depth, time_s
 
+    def _threat_search(
+        self,
+        state: GameState,
+        start_t: float,
+        budget_time_s: float | None,
+        win_length: int,
+        block_two_ends: bool,
+    ) -> Move | None:
+        """Nước đầu của một chuỗi bốn thắng chắc cho bên sắp đi, hoặc `None`.
+
+        Chỉ tấn công, với ngân sách nhỏ (tối đa 8% thời gian của nước, hoặc 1 500 nút khi không
+        giới hạn thời gian) để không lấy bớt độ sâu của Alpha-Beta. Bản thử có thêm bước phòng
+        thủ (chỉ giữ các nước phá chuỗi bốn của đối thủ) chơi kém hơn hẳn: nó bỏ qua các nước
+        phản công tốt hơn, nên đã bị loại.
+        """
+        deadline = start_t + 0.08 * budget_time_s if budget_time_s is not None else None
+        move = find_vcf(
+            state.board,
+            state.current_player(),
+            win_length=win_length,
+            block_two_ends=block_two_ends,
+            deadline=deadline,
+            max_nodes=1_500,
+        )
+        if move is not None:
+            self._nodes = max(self._nodes, 1)
+            self.last_value = float(WIN_SCORE)
+            self.last_stats = {
+                "nodes": self._nodes,
+                "time_s": time.perf_counter() - start_t,
+                "cutoffs": 0,
+                "depth": 1,
+            }
+        return move
+
     def select_move(self, state: GameState, budget: Budget) -> Move:
         """Chọn nước đi tốt nhất cho `state.current_player()` trong giới hạn `budget`."""
         if state.is_terminal():
@@ -554,6 +711,11 @@ class AlphaBetaGomoku(Agent):
                 "depth": 1,
             }
             return m0
+
+        if self.use_threat_search:
+            threat = self._threat_search(state, start_t, budget_time_s, win_length, block_two_ends)
+            if threat is not None:
+                return threat
 
         max_depth = budget_depth if budget_depth is not None else self.default_depth
         if budget_time_s is not None:

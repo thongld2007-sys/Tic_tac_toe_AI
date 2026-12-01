@@ -298,3 +298,119 @@ def test_invalid_arguments_and_terminal_state_raise() -> None:
     assert state.is_terminal()
     with pytest.raises(ValueError):
         AlphaBetaGomoku().select_move(state, Budget(depth=2))
+
+
+# ---------------------------------------------------------------------------
+# Tìm chuỗi bốn liên tiếp (VCF)
+# ---------------------------------------------------------------------------
+
+
+def _position(xs: list[Move], os_: list[Move], size: int = 15) -> Gomoku:
+    """Đặt quân X và O xen kẽ (X đi trước); trả về thế cờ tới lượt X nếu hai bên bằng quân."""
+    state = Gomoku(size=size)
+    for i in range(max(len(xs), len(os_))):
+        if i < len(xs):
+            state.play(xs[i])
+        if i < len(os_):
+            state.play(os_[i])
+    return state
+
+
+def test_find_vcf_prefers_immediate_open_four_and_keeps_board() -> None:
+    from src.agents.alphabeta_gomoku import find_vcf
+
+    # X có ba dọc (4,6)-(6,6): đi (3,6) hoặc (7,6) thành bốn hở hai đầu.
+    state = _position(
+        [(7, 3), (7, 4), (7, 5), (4, 6), (5, 6), (6, 6)],
+        [(0, 0), (0, 14), (14, 0), (14, 14), (0, 7), (14, 7)],
+    )
+    before = state.board.copy()
+    move = find_vcf(state.board, PLAYER_X)
+    assert move in {(3, 6), (7, 6), (7, 2)}
+    assert np.array_equal(state.board, before)
+
+
+def test_find_vcf_none_without_threats_or_when_opponent_can_win() -> None:
+    from src.agents.alphabeta_gomoku import find_vcf
+
+    quiet = _position([(7, 7), (9, 9)], [(0, 0), (14, 14)])
+    assert find_vcf(quiet.board, PLAYER_X) is None
+    # O có bốn (sắp thắng): X không được tấn công bằng chuỗi bốn mà phải chặn trước.
+    danger = _position(
+        [(7, 3), (7, 4), (7, 5), (4, 6), (5, 6), (12, 12)],
+        [(2, 0), (2, 1), (2, 2), (2, 3), (13, 13), (11, 11)],
+    )
+    assert find_vcf(danger.board, PLAYER_X) is None
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_vcf_line_wins_against_forced_blocks(seed: int) -> None:
+    """Mỗi chuỗi tìm được phải thắng thật khi bên phòng thủ chặn đúng ô bắt buộc."""
+    import random
+
+    from src.agents.alphabeta_gomoku import _completes_win_at, find_vcf
+
+    rng = random.Random(seed)
+    checked = 0
+    for _ in range(30):
+        state = Gomoku(size=11)
+        for _ in range(16):
+            if state.is_terminal():
+                break
+            state.play(rng.choice(state.candidate_moves(1)))
+        if state.is_terminal():
+            continue
+        attacker = state.current_player()
+        if find_vcf(state.board, attacker, max_nodes=3_000) is None:
+            continue
+        checked += 1
+        for _ in range(30):
+            move = find_vcf(state.board, attacker, max_nodes=3_000)
+            assert move is not None, "chuỗi thắng biến mất giữa chừng"
+            state.play(move)
+            if state.winner() == attacker:
+                break
+            # Bên phòng thủ: thắng được thì thắng (khi đó chuỗi là sai), không thì chặn ô thắng.
+            empty = list(zip(*np.nonzero(state.board == 0), strict=True))
+            win_def = [m for m in empty if _completes_win_at(state.board, *m, -attacker, 5, False)]
+            assert not win_def, "bên phòng thủ thắng được: chuỗi VCF sai"
+            win_att = [m for m in empty if _completes_win_at(state.board, *m, attacker, 5, False)]
+            assert win_att, "nước tấn công không tạo bốn"
+            state.play(tuple(int(v) for v in win_att[0]))
+            if len(win_att) >= 2:
+                break  # còn ô thắng thứ hai: lượt sau bên tấn công thắng
+            assert not state.is_terminal()
+        else:
+            pytest.fail("chuỗi VCF không kết thúc")
+    assert checked > 0
+
+
+def test_threat_search_plays_winning_line_and_is_off_by_default() -> None:
+    state = _position(
+        [(7, 3), (7, 4), (7, 5), (4, 6), (5, 6), (6, 6)],
+        [(0, 0), (0, 14), (14, 0), (14, 14), (0, 7), (14, 7)],
+    )
+    assert AlphaBetaGomoku().use_threat_search is False
+    agent = AlphaBetaGomoku(use_threat_search=True)
+    assert agent.get_params()["use_threat_search"] is True
+    move = agent.select_move(state, Budget(time_s=1.0))
+    assert move in {(3, 6), (7, 6), (7, 2)}
+    assert agent.last_value is not None and agent.last_value > 0
+    with pytest.raises(ValueError):
+        AlphaBetaGomoku(use_threat_search=1)  # type: ignore[arg-type]
+
+
+def test_threat_search_blocks_opponent_winning_line() -> None:
+    from src.agents.alphabeta_gomoku import find_vcf
+
+    # O (bên được đi sau) có ba hở ngang (7,5)-(7,7): nếu X để yên, O đi thành bốn hở.
+    state = _position(
+        [(0, 0), (0, 14), (14, 0), (14, 14)],
+        [(7, 5), (7, 6), (7, 7), (3, 3)],
+    )
+    assert state.current_player() == PLAYER_X
+    assert find_vcf(state.board, PLAYER_O) is not None
+    agent = AlphaBetaGomoku(use_threat_search=True)
+    move = agent.select_move(state, Budget(time_s=1.0))
+    state.play(move)
+    assert find_vcf(state.board, PLAYER_O) is None

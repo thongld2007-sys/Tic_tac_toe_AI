@@ -270,7 +270,14 @@ def test_session_ai_vs_ai_and_hot_swap_algorithm_mid_game() -> None:
     )
     session.configure_player(
         PLAYER_O,
-        {"type": "mcts", "rollout": "l2", "c": 0.8, "selection": "max", "iterations": 40},
+        {
+            "type": "mcts",
+            "rollout": "l2",
+            "uct_variant": "standard",
+            "c": 0.8,
+            "selection": "max",
+            "iterations": 40,
+        },
     )
     assert np.array_equal(session.state.board, board_snapshot)
 
@@ -364,3 +371,22 @@ def test_tkinter_board_gui_widgets_when_display_available() -> None:
         assert gui.session.state.move_count() == 2
     finally:
         root.destroy()
+
+
+def test_gui_turns_on_threat_search_and_accepts_uct_variant() -> None:
+    gomoku = Gomoku(size=15)
+    ab, _ = build_agent_for_state("alphabeta_gomoku", gomoku)
+    assert isinstance(ab, AlphaBetaGomoku)
+    assert ab.use_threat_search is True  # GUI bật sẵn chuỗi bốn để máy chơi mạnh hơn
+    ab_off, _ = build_agent_for_state(
+        {"type": "alphabeta_gomoku", "use_threat_search": False}, gomoku
+    )
+    assert isinstance(ab_off, AlphaBetaGomoku)
+    assert ab_off.use_threat_search is False
+    mcts, _ = build_agent_for_state(
+        {"type": "mcts", "uct_variant": "progressive_bias", "rollout": "l4_b4"}, gomoku
+    )
+    assert isinstance(mcts, MCTSAgent)
+    assert mcts.uct_variant == "progressive_bias"
+    with pytest.raises(ValueError):
+        PlayerConfig(agent_type="alphabeta_gomoku", use_threat_search=1)  # type: ignore[arg-type]

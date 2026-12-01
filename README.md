@@ -57,6 +57,12 @@ Mở giao diện chơi trực tiếp (Người vs AI, AI vs AI, đổi thuật t
 python -m src.ui.gui_core
 ```
 
+Máy trong GUI dùng sẵn cấu hình mạnh nhất đã đo: MCTS chạy rollout `l4_b4` với biến thể UCT
+`progressive_bias` (thắng cấu hình cũ `l2` + UCT chuẩn 53/60 ván trên caro 9×9 ở 1 000 vòng lặp), và
+Alpha-Beta caro bật tìm chuỗi bốn liên tiếp (ô "Chuỗi bốn (VCF)"). Trên bàn caro lớn nên chọn
+`alphabeta_gomoku` cho bên máy, ví dụ `python -m src.ui.gui_core --game gomoku --size 15 --o-agent
+alphabeta_gomoku`. Các thực nghiệm trong `configs/` không đổi vì mặc định của agent vẫn như cũ.
+
 Mở giao diện kèm bảng phân tích MCTS (`make demo` chạy lệnh này). Tab "Bảng phân tích" hiện heatmap
 số lượt thăm `N` trên bàn cờ và bảng 5 nước đứng đầu tại gốc với `N`, `W`, `W/N`, UCT. Nút
 "Mở thế E1 và phân tích" nạp thế bẫy E1 trên bàn 3×3 và chạy MCTS ngay:

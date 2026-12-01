@@ -1,0 +1,199 @@
+diff --git a/experiments/run.py b/experiments/run.py
+index 3476651..2d72ce8 100644
+--- a/experiments/run.py
++++ b/experiments/run.py
+@@ -169,6 +169,7 @@ ALPHABETA_GOMOKU_PARAMS = (
+     "use_threat_search",
+     "use_threat_eval",
+     "use_pvs",
++    "threat_weights",
+ )
+ 
+ 
+diff --git a/experiments/tune_weights.py b/experiments/tune_weights.py
+new file mode 100644
+index 0000000..9578955
+--- /dev/null
++++ b/experiments/tune_weights.py
+@@ -0,0 +1,76 @@
++"""Leo đồi trọng số bằng runner, Alpha-Beta tự đấu ở độ sâu 2, seed cố định."""
++
++from __future__ import annotations
++
++import argparse
++import json
++import random
++from pathlib import Path
++
++import yaml
++
++from experiments.run import normalize_config, run_experiment, write_csv
++from src.eval.patterns import _WEIGHTS
++
++
++def tune(seed: int, steps: int, games: int, workers: int, output: Path) -> None:
++    """Mỗi bước nhiễu cả vector bảy trọng số; chuẩn hóa FIVE về thang điểm gốc."""
++    rng = random.Random(seed)
++    incumbent = dict(_WEIGHTS)
++    history = []
++    output.mkdir(parents=True, exist_ok=True)
++    for step in range(steps):
++        candidate = {
++            name: value * 2 ** rng.uniform(-0.75, 0.75) for name, value in incumbent.items()
++        }
++        scale = _WEIGHTS["five"] / candidate["five"]
++        candidate = {name: round(value * scale, 6) for name, value in candidate.items()}
++        agent = {
++            "type": "alphabeta_gomoku",
++            "use_threat_eval": True,
++            "use_pvs": True,
++            "budget": {"depth": 2},
++        }
++        raw = {
++            "name": f"p6_tune_{step}",
++            "seed": seed + 1000,
++            "games": games,
++            "swap_first": True,
++            "opening_plies": 2,
++            "game": {"type": "gomoku", "size": 15},
++            "matchups": [
++                {
++                    "a": dict(agent, threat_weights=candidate),
++                    "b": dict(agent, threat_weights=incumbent),
++                }
++            ],
++        }
++        config = normalize_config(raw)
++        rows = run_experiment(config, workers=workers)
++        write_csv(rows, output / f"p6_tune_{step}.csv")
++        (output / f"p6_tune_{step}.yaml").write_text(
++            yaml.safe_dump(raw, sort_keys=False), encoding="utf-8"
++        )
++        score = sum(row["score_a"] for row in rows) / len(rows)
++        accepted = score > 0.5
++        history.append({"step": step, "score": score, "accepted": accepted, "weights": candidate})
++        if accepted:
++            incumbent = candidate
++        print(f"step={step} score={score:.3f} accepted={accepted}", flush=True)
++    (output / "weights.json").write_text(
++        json.dumps({"seed": seed, "steps": history, "weights": incumbent}, indent=2),
++        encoding="utf-8",
++    )
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--seed", type=int, default=2026)
++    parser.add_argument("--steps", type=int, default=6)
++    parser.add_argument("--games", type=int, default=24)
++    parser.add_argument("--workers", type=int, default=15)
++    parser.add_argument("--out-dir", type=Path, default=Path("experiments/results/p6_tuning"))
++    args = parser.parse_args()
++    if args.steps < 1 or args.games < 2 or args.games % 2 or args.workers < 1:
++        parser.error("steps/workers phải dương, games phải chẵn và >= 2")
++    tune(args.seed, args.steps, args.games, args.workers, args.out_dir)
+diff --git a/src/agents/alphabeta_gomoku.py b/src/agents/alphabeta_gomoku.py
+index 4c1deac..a503969 100644
+--- a/src/agents/alphabeta_gomoku.py
++++ b/src/agents/alphabeta_gomoku.py
+@@ -220,7 +220,12 @@ _THREAT_WIN: Final[float] = 0.4 * FIVE_SCORE  # thắng chắc sau vài nước
+ _THREAT_STRONG: Final[float] = 0.1 * FIVE_SCORE  # gần như thắng nếu đối thủ không phản công
+ 
+ 
+-def threat_evaluate(board: Board, player: int, block_two_ends: bool = False) -> float:
++def threat_evaluate(
++    board: Board,
++    player: int,
++    block_two_ends: bool = False,
++    weights: dict[str, float] | None = None,
++) -> float:
+     """Điểm mẫu của `evaluate` cộng thưởng/phạt theo mối đe dọa; `player` là bên sắp đi."""
+     totals_x, totals_o = _count_both(board, block_two_ends)
+     me, opp = (totals_x, totals_o) if player > 0 else (totals_o, totals_x)
+@@ -228,7 +233,8 @@ def threat_evaluate(board: Board, player: int, block_two_ends: bool = False) ->
+         return float(FIVE_SCORE)
+     if opp[0] > 0:
+         return -float(FIVE_SCORE)
+-    base = float(sum(_WEIGHTS[name] * (me[i] - opp[i]) for i, name in enumerate(_LEVELS)))
++    active_weights = _WEIGHTS if weights is None else weights
++    base = float(sum(active_weights[name] * (me[i] - opp[i]) for i, name in enumerate(_LEVELS)))
+ 
+     my_fours = me[_I_OPEN_FOUR] + me[_I_FOUR]
+     opp_fours = opp[_I_OPEN_FOUR] + opp[_I_FOUR]
+@@ -393,6 +399,7 @@ class AlphaBetaGomoku(Agent):
+         use_threat_search: bool = False,
+         use_threat_eval: bool = False,
+         use_pvs: bool = False,
++        threat_weights: dict[str, float] | None = None,
+     ) -> None:
+         super().__init__()
+         self.radius = _check_positive_int("radius", radius)
+@@ -415,6 +422,18 @@ class AlphaBetaGomoku(Agent):
+         # hẹp (aspiration) thua 10/50 ván trước bản gốc nên đã bỏ.
+         self.use_threat_eval = _check_bool("use_threat_eval", use_threat_eval)
+         self.use_pvs = _check_bool("use_pvs", use_pvs)
++        if threat_weights is not None:
++            if not isinstance(threat_weights, dict) or set(threat_weights) != set(_LEVELS):
++                raise ValueError("threat_weights phải có đủ bảy tên mẫu")
++            if any(
++                isinstance(v, bool)
++                or not isinstance(v, (int, float))
++                or not math.isfinite(v)
++                or v <= 0
++                for v in threat_weights.values()
++            ):
++                raise ValueError("threat_weights phải hữu hạn và dương")
++        self.threat_weights = None if threat_weights is None else dict(threat_weights)
+ 
+         self.last_value: float | None = None
+         self._tt: dict[int, TTEntry] = {}
+@@ -438,6 +457,7 @@ class AlphaBetaGomoku(Agent):
+             "use_threat_search": self.use_threat_search,
+             "use_threat_eval": self.use_threat_eval,
+             "use_pvs": self.use_pvs,
++            "threat_weights": None if self.threat_weights is None else dict(self.threat_weights),
+         }
+ 
+     def clear_table(self) -> None:
+@@ -543,6 +563,13 @@ class AlphaBetaGomoku(Agent):
+         if depth <= 0:
+             if self._deadline is not None and time.perf_counter() >= self._deadline:
+                 raise _SearchTimeout
++            if self.use_threat_eval and self.threat_weights is not None:
++                return threat_evaluate(
++                    state.board,
++                    state.current_player(),
++                    block_two_ends,
++                    weights=self.threat_weights,
++                )
+             leaf = threat_evaluate if self.use_threat_eval else evaluate
+             return leaf(state.board, state.current_player(), block_two_ends=block_two_ends)
+ 
+diff --git a/tests/test_alphabeta_gomoku.py b/tests/test_alphabeta_gomoku.py
+index 6ebb88e..b7cc0b1 100644
+--- a/tests/test_alphabeta_gomoku.py
++++ b/tests/test_alphabeta_gomoku.py
+@@ -465,3 +465,23 @@ def test_search_upgrades_flags() -> None:
+     assert move in state.legal_moves()
+     with pytest.raises(ValueError):
+         AlphaBetaGomoku(use_pvs="yes")  # type: ignore[arg-type]
++
++
++def test_threat_weights_default_and_validation() -> None:
++    from src.agents.alphabeta_gomoku import threat_evaluate
++    from src.eval.patterns import _WEIGHTS
++
++    state = _position([(4, 3), (4, 4)], [(0, 0), (0, 8)], size=9)
++    weights = dict(_WEIGHTS)
++    base = AlphaBetaGomoku(use_threat_eval=True, use_pvs=True)
++    custom = AlphaBetaGomoku(use_threat_eval=True, use_pvs=True, threat_weights=weights)
++    assert base.select_move(state, Budget(depth=2)) == custom.select_move(state, Budget(depth=2))
++    assert base.last_value == custom.last_value
++    assert base.last_stats["nodes"] == custom.last_stats["nodes"]
++    assert threat_evaluate(state.board, 1) == threat_evaluate(state.board, 1, weights=weights)
++    weights["open_two"] *= 10
++    assert custom.threat_weights["open_two"] == _WEIGHTS["open_two"]
++    assert threat_evaluate(state.board, 1, weights=weights) != threat_evaluate(state.board, 1)
++    for bad in ({}, {"five": 1}, dict(_WEIGHTS, two=float("nan")), dict(_WEIGHTS, two=-1)):
++        with pytest.raises(ValueError):
++            AlphaBetaGomoku(threat_weights=bad)

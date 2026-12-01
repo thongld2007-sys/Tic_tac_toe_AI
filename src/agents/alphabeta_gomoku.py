@@ -12,6 +12,19 @@ Các kỹ thuật tích hợp:
   4. Tìm kiếm sâu dần (Iterative Deepening) tuân thủ ngân sách `Budget(depth, time_s)`.
   5. Bảng chuyển vị Zobrist (Transposition Table — TT) với cờ EXACT / LOWERBOUND / UPPERBOUND.
 
+Thử nghiệm P6.2 bị loại:
+  - VCT (ba hở và mọi nước phòng thủ, tối đa 8% thời gian) thắng 52/100 ván
+    ở seed 2026 và 42/100 ở seed 2029 trước threat_evaluate + PVS, dưới ngưỡng 58%.
+    Bản thử nằm trong experiments/rejected/p6_vct.patch để tái lập CSV; đã bỏ khỏi agent.
+
+  - Kiểm tra thắng bằng list đạt cùng nước/giá trị/1 470 nút trên 20 thế độ sâu 2;
+    tốc độ 2 751 -> 3 035 nút/s (+10,3%), nhưng chỉ thắng 46/100 và 55/100 ván
+    ở seed 2026/2029, dưới 58%. Đã bỏ; tái lập bằng p6_fast_board.patch trên 1285999.
+
+  - Leo đồi bảy trọng số (chuẩn hóa FIVE) qua 6 x 24 ván độ sâu 2 chưa vượt bộ cũ.
+    Ứng viên tốt nhất hòa điểm huấn luyện, chỉ thắng 51/100 và 43/100 ván ở 1 s/nước
+    với seed 2026/2029. Đã bỏ; p6_weights.patch trên ff1eaff chứa API và script tái lập.
+
 Ghi chú thiết kế:
   - Agent hoàn toàn tất định (không dùng nguồn ngẫu nhiên); khi cho hai agent tất định đấu
     nhau trong runner cần đặt `opening_plies >= 2` để đa dạng hóa thế cờ mở đầu.

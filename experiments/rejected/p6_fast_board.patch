@@ -1,0 +1,195 @@
+diff --git a/experiments/p6_benchmark.py b/experiments/p6_benchmark.py
+new file mode 100644
+index 0000000..93d0c64
+--- /dev/null
++++ b/experiments/p6_benchmark.py
+@@ -0,0 +1,44 @@
++"""Đối chiếu tốc độ kiểm tra thắng bằng list trên 20 thế, ngân sách độ sâu cố định."""
++
++import json
++import random
++import time
++
++from src.agents.alphabeta_gomoku import AlphaBetaGomoku
++from src.agents.base import Budget
++from src.games.gomoku import Gomoku
++
++
++def main() -> None:
++    totals = {False: [0, 0.0], True: [0, 0.0]}
++    for seed in range(20):
++        rng = random.Random(seed)
++        state = Gomoku(size=15)
++        for _ in range(8 + seed % 9):
++            if state.is_terminal():
++                break
++            state.play(rng.choice(state.candidate_moves(2)))
++        answers = []
++        for fast in (bool(seed % 2), not bool(seed % 2)):
++            agent = AlphaBetaGomoku(use_threat_eval=True, use_pvs=True, use_fast_board=fast)
++            start = time.perf_counter()
++            move = agent.select_move(state, Budget(depth=2))
++            elapsed = time.perf_counter() - start
++            nodes = agent.last_stats["nodes"]
++            answers.append((move, nodes, agent.last_value))
++            totals[fast][0] += nodes
++            totals[fast][1] += elapsed
++        assert answers[0] == answers[1], seed
++    print(
++        json.dumps(
++            {
++                str(fast): {"nodes": nodes, "seconds": seconds, "nodes_per_s": nodes / seconds}
++                for fast, (nodes, seconds) in totals.items()
++            },
++            indent=2,
++        )
++    )
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/run.py b/experiments/run.py
+index 3476651..56f9493 100644
+--- a/experiments/run.py
++++ b/experiments/run.py
+@@ -169,6 +169,7 @@ ALPHABETA_GOMOKU_PARAMS = (
+     "use_threat_search",
+     "use_threat_eval",
+     "use_pvs",
++    "use_fast_board",
+ )
+ 
+ 
+diff --git a/src/agents/alphabeta_gomoku.py b/src/agents/alphabeta_gomoku.py
+index 5af3e7f..cd5fe86 100644
+--- a/src/agents/alphabeta_gomoku.py
++++ b/src/agents/alphabeta_gomoku.py
+@@ -103,6 +103,51 @@ def _completes_win_at(
+     return False
+ 
+ 
++def _completes_win_list(
++    board: list[list[int]],
++    r: int,
++    c: int,
++    player: int,
++    win_length: int,
++    block_two_ends: bool,
++) -> bool:
++    """Kiểm tra O(1) xem nếu `player` đặt quân vào ô trống `(r, c)` có thắng ngay không."""
++    n = len(board)
++    opponent = -player
++
++    for dr, dc in _DIRECTIONS:
++        back = 0
++        while (
++            0 <= r - (back + 1) * dr < n
++            and 0 <= c - (back + 1) * dc < n
++            and board[r - (back + 1) * dr][c - (back + 1) * dc] == player
++        ):
++            back += 1
++
++        fwd = 0
++        while (
++            0 <= r + (fwd + 1) * dr < n
++            and 0 <= c + (fwd + 1) * dc < n
++            and board[r + (fwd + 1) * dr][c + (fwd + 1) * dc] == player
++        ):
++            fwd += 1
++
++        if 1 + back + fwd < win_length:
++            continue
++
++        if not block_two_ends:
++            return True
++
++        br, bc = r - (back + 1) * dr, c - (back + 1) * dc
++        fr, fc = r + (fwd + 1) * dr, c + (fwd + 1) * dc
++        left_blocked = 0 <= br < n and 0 <= bc < n and board[br][bc] == opponent
++        right_blocked = 0 <= fr < n and 0 <= fc < n and board[fr][fc] == opponent
++        if not (left_blocked and right_blocked):
++            return True
++
++    return False
++
++
+ def _line_potential(board: Board, r: int, c: int, dr: int, dc: int, player: int) -> float:
+     """Đánh giá nhanh O(1) tiềm năng của một hướng đi qua `(r, c)` khi `player` đánh vào đó.
+ 
+@@ -389,6 +434,7 @@ class AlphaBetaGomoku(Agent):
+         use_threat_search: bool = False,
+         use_threat_eval: bool = False,
+         use_pvs: bool = False,
++        use_fast_board: bool = False,
+     ) -> None:
+         super().__init__()
+         self.radius = _check_positive_int("radius", radius)
+@@ -411,6 +457,7 @@ class AlphaBetaGomoku(Agent):
+         # hẹp (aspiration) thua 10/50 ván trước bản gốc nên đã bỏ.
+         self.use_threat_eval = _check_bool("use_threat_eval", use_threat_eval)
+         self.use_pvs = _check_bool("use_pvs", use_pvs)
++        self.use_fast_board = _check_bool("use_fast_board", use_fast_board)
+ 
+         self.last_value: float | None = None
+         self._tt: dict[int, TTEntry] = {}
+@@ -434,6 +481,7 @@ class AlphaBetaGomoku(Agent):
+             "use_threat_search": self.use_threat_search,
+             "use_threat_eval": self.use_threat_eval,
+             "use_pvs": self.use_pvs,
++            "use_fast_board": self.use_fast_board,
+         }
+ 
+     def clear_table(self) -> None:
+@@ -470,13 +518,15 @@ class AlphaBetaGomoku(Agent):
+         grid = board.tolist()  # đọc ô trên list nhanh hơn numpy
+         player = state.current_player()
+         opponent = -player
++        completes = _completes_win_list if self.use_fast_board else _completes_win_at
++        tactical_board = grid if self.use_fast_board else board
+ 
+         # 1. Phát hiện thắng ngay hoặc bắt buộc chặn nước thắng của đối thủ
+         if self.use_immediate_tactics:
+             winning_moves = [
+                 m
+                 for m in moves
+-                if _completes_win_at(board, m[0], m[1], player, win_length, block_two_ends)
++                if completes(tactical_board, m[0], m[1], player, win_length, block_two_ends)
+             ]
+             if winning_moves:
+                 return [winning_moves[0]]
+@@ -484,7 +534,7 @@ class AlphaBetaGomoku(Agent):
+             blocking_moves = [
+                 m
+                 for m in moves
+-                if _completes_win_at(board, m[0], m[1], opponent, win_length, block_two_ends)
++                if completes(tactical_board, m[0], m[1], opponent, win_length, block_two_ends)
+             ]
+             if blocking_moves:
+                 moves = blocking_moves
+diff --git a/tests/test_alphabeta_gomoku.py b/tests/test_alphabeta_gomoku.py
+index 6ebb88e..f1f248f 100644
+--- a/tests/test_alphabeta_gomoku.py
++++ b/tests/test_alphabeta_gomoku.py
+@@ -465,3 +465,22 @@ def test_search_upgrades_flags() -> None:
+     assert move in state.legal_moves()
+     with pytest.raises(ValueError):
+         AlphaBetaGomoku(use_pvs="yes")  # type: ignore[arg-type]
++
++
++@pytest.mark.parametrize("seed", range(20))
++def test_fast_board_matches_reference_search(seed: int) -> None:
++    import random
++
++    rng = random.Random(seed)
++    state = Gomoku(size=15)
++    for _ in range(8 + seed % 9):
++        if state.is_terminal():
++            break
++        state.play(rng.choice(state.candidate_moves(2)))
++    before = state.board.copy()
++    base = AlphaBetaGomoku(use_threat_eval=True, use_pvs=True)
++    fast = AlphaBetaGomoku(use_threat_eval=True, use_pvs=True, use_fast_board=True)
++    assert fast.select_move(state, Budget(depth=2)) == base.select_move(state, Budget(depth=2))
++    assert fast.last_stats["nodes"] == base.last_stats["nodes"]
++    assert fast.last_value == base.last_value
++    assert np.array_equal(state.board, before)

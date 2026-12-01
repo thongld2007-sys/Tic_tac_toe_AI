@@ -1,0 +1,36 @@
+name: p6_tune_5
+seed: 3026
+games: 24
+swap_first: true
+opening_plies: 2
+game:
+  type: gomoku
+  size: 15
+matchups:
+- a:
+    type: alphabeta_gomoku
+    use_threat_eval: true
+    use_pvs: true
+    budget: &id001
+      depth: 2
+    threat_weights:
+      five: 1000000.0
+      open_four: 43835.503564
+      four: 4935.080902
+      open_three: 1007.186038
+      three: 140.381229
+      open_two: 37.302984
+      two: 7.28094
+  b:
+    type: alphabeta_gomoku
+    use_threat_eval: true
+    use_pvs: true
+    budget: *id001
+    threat_weights:
+      five: 1000000
+      open_four: 50000
+      four: 10000
+      open_three: 1000
+      three: 200
+      open_two: 50
+      two: 10

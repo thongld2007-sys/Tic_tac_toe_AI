@@ -21,6 +21,10 @@ Thử nghiệm P6.2 bị loại:
     tốc độ 2 751 -> 3 035 nút/s (+10,3%), nhưng chỉ thắng 46/100 và 55/100 ván
     ở seed 2026/2029, dưới 58%. Đã bỏ; tái lập bằng p6_fast_board.patch trên 1285999.
 
+  - Leo đồi bảy trọng số (chuẩn hóa FIVE) qua 6 x 24 ván độ sâu 2 chưa vượt bộ cũ.
+    Ứng viên tốt nhất hòa điểm huấn luyện, chỉ thắng 51/100 và 43/100 ván ở 1 s/nước
+    với seed 2026/2029. Đã bỏ; p6_weights.patch trên ff1eaff chứa API và script tái lập.
+
 Ghi chú thiết kế:
   - Agent hoàn toàn tất định (không dùng nguồn ngẫu nhiên); khi cho hai agent tất định đấu
     nhau trong runner cần đặt `opening_plies >= 2` để đa dạng hóa thế cờ mở đầu.

@@ -1,0 +1,33 @@
+# Bản thử bị loại. Áp dụng experiments/rejected/p6_weights.patch
+# trên commit ff1eaff trong checkout riêng trước khi chạy.
+# Chọn ứng viên có điểm tự đấu cao nhất; hòa điểm lấy bước đầu tiên.
+# Ứng viên này đạt 0,5 điểm/ván khi huấn luyện, cần kiểm chứng độc lập.
+name: p6_weights_confirm
+seed: 2029
+games: 100
+swap_first: true
+opening_plies: 2
+game:
+  type: gomoku
+  size: 15
+matchups:
+- a:
+    type: alphabeta_gomoku
+    use_threat_eval: true
+    use_pvs: true
+    budget:
+      time_s: 1.0
+    threat_weights:
+      five: 1000000.0
+      open_four: 74488.716326
+      four: 15042.603067
+      open_three: 2160.433844
+      three: 196.601653
+      open_two: 55.719222
+      two: 16.504577
+  b:
+    type: alphabeta_gomoku
+    use_threat_eval: true
+    use_pvs: true
+    budget:
+      time_s: 1.0

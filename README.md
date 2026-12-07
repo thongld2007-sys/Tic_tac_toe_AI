@@ -76,6 +76,24 @@ Thêm `--preset E1` để mở sẵn thế E1, `--position file.txt` để nạp
 (`moves: 0,1 0,0 2,0 1,1`, X đi trước, mỗi nước là `hàng,cột` tính từ 0) hoặc sơ đồ bàn cờ dùng
 `X`, `O`, `.`; chi tiết ở đầu file [src/ui/gui_panel.py](src/ui/gui_panel.py).
 
+## Sản phẩm nộp (P6.3)
+
+| Sản phẩm | Vị trí |
+| --- | --- |
+| Mã nguồn và unit test | `src/`, `tests/` (`python -m pytest`) |
+| Thực nghiệm và dữ liệu | `configs/*.yaml`, `experiments/run.py`, `experiments/results/*.csv` |
+| Báo cáo IEEE (9 trang) | [report/main.pdf](report/main.pdf), mã nguồn LaTeX trong `report/` |
+| Slide thuyết trình | [docs/ThuyetTrinh_AI_choi_co.pptx](docs/ThuyetTrinh_AI_choi_co.pptx) |
+| Demo | `python -m src.ui.gui_core` (chơi) và `python -m src.ui.gui_panel --preset E1` (phân tích) |
+
+Kiểm tra nhanh trước khi chấm:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q
+python -m src.ui.gui_panel --headless-demo --preset E1
+```
+
 ## Cấu trúc thư mục
 
 ```
@@ -85,7 +103,8 @@ src/eval/       Hàm lượng giá theo mẫu cho caro
 src/ui/         GUI: phần lõi và bảng phân tích
 experiments/    Runner, thống kê, script vẽ hình; kết quả CSV nằm trong results/
 configs/        Cấu hình YAML của các thực nghiệm
-report/         Report LaTeX (IEEEtran)
+report/         Report LaTeX (IEEEtran) và bản PDF đã biên dịch
+docs/           Slide thuyết trình
 tests/          Unit test (pytest)
 ```
 
@@ -177,6 +196,6 @@ khoảng 7% (~107,3%) do kiểm tra đồng hồ sau khi hoàn tất mỗi rollo
 
 | Thành viên | Mã việc |
 | --- | --- |
-| TV1 | P6.1a, P1.1a, P1.1b, P1.1c, P2.1, P3.1a, P3.1b, P6.1b, P4.1a, P4.1b, P5.1a, P5.1b |
-| TV2 | P1.2, P2.2a, P2.2b, P3.2a, P3.2b, P4.2a, P4.2b, P6.2 |
+| TV1 | P6.1a, P1.1a, P1.1b, P1.1c, P2.1, P3.1a, P3.1b, P6.1b, P4.1a, P4.1b, P5.1a, P5.1b, P5.2a (phần mục IV-B, VI-B, VII-A), P5.3b (hoàn thiện báo cáo), P6.2 (cải tiến GUI và sức chơi: PR #36–#38), P6.3 |
+| TV2 | P1.2, P2.2a, P2.2b, P3.2a, P3.2b, P4.2a, P4.2b, P6.2 (GUI lõi) |
 | TV3 | P1.3a, P1.3b, P2.3a, P2.3b, P3.3a, P3.3b, P4.3a, P4.3b, P5.3a |

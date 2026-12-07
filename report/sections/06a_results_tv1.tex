@@ -9,7 +9,7 @@
 \centering
 \caption{T1: Nodes visited from the empty $3\times 3$ board (no depth limit)}
 \label{tab:t1}
-\input{tables/T1}
+\adjustbox{max width=\columnwidth}{\input{tables/T1}}
 \end{table}
 
 \textbf{When does MCTS stop losing? (RQ3).} Because MCTS is randomized, ``MCTS never loses'' is a statement about a fixed iteration budget and a fixed seed. We test it in two ways for $20$ seeds and both roles, with UCT constant $c = \sqrt{2}/2$ on the $[0,1]$ scale ($\sqrt{2}$ in our code), uniform random rollouts, and the most visited child as the final move. First, we walk the \emph{response tree}: MCTS plays its chosen move, the opponent tries \emph{every} legal reply, and we count the terminal positions in which MCTS loses. A seed passes only if no opponent strategy can beat it. Second, MCTS plays complete games against two perfect Minimax players (alpha-beta with natural order, and alpha-beta that breaks ties at random), in both roles.

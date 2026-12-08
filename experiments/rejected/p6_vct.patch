@@ -1,0 +1,255 @@
+diff --git a/experiments/run.py b/experiments/run.py
+index 3476651..ef91aed 100644
+--- a/experiments/run.py
++++ b/experiments/run.py
+@@ -169,6 +169,7 @@ ALPHABETA_GOMOKU_PARAMS = (
+     "use_threat_search",
+     "use_threat_eval",
+     "use_pvs",
++    "use_vct",
+ )
+ 
+ 
+diff --git a/src/agents/alphabeta_gomoku.py b/src/agents/alphabeta_gomoku.py
+index 2752872..05877eb 100644
+--- a/src/agents/alphabeta_gomoku.py
++++ b/src/agents/alphabeta_gomoku.py
+@@ -354,6 +354,113 @@ def find_vcf(
+     return None
+ 
+ 
++def find_vct(
++    board: Board,
++    player: int,
++    *,
++    win_length: int = 5,
++    block_two_ends: bool = False,
++    max_depth: int = 5,
++    max_nodes: int = 1_500,
++    deadline: float | None = None,
++) -> Move | None:
++    """Tìm thắng bằng bốn hoặc ba hở, chứng minh trên mọi nước phòng thủ.
++
++    Với ba hở, duyệt toàn bộ ô trống của bên phòng thủ. Tập này bao gồm mọi
++    nước phá ba và mọi nước phản công tạo bốn, kể cả nước ở xa vùng tấn công.
++    Hết ngân sách trả về None. Bàn đầu vào luôn được giữ nguyên.
++    """
++    work = board.copy()
++    nodes = 0
++
++    def tick() -> None:
++        nonlocal nodes
++        nodes += 1
++        if nodes > max_nodes or (deadline is not None and time.perf_counter() >= deadline):
++            raise _VCFBudgetExceeded
++
++    def winning(cells: list[Move], side: int) -> list[Move]:
++        result = []
++        for r, c in cells:
++            tick()
++            if work[r, c] == EMPTY and _completes_win_at(
++                work, r, c, side, win_length, block_two_ends
++            ):
++                result.append((r, c))
++        return result
++
++    def open_four_moves(cells: list[Move]) -> list[Move]:
++        result = []
++        for r, c in cells:
++            tick()
++            if work[r, c] != EMPTY:
++                continue
++            work[r, c] = player
++            try:
++                line = _cells_on_lines(work, r, c, win_length - 1)
++                if len(winning(line, player)) >= 2:
++                    result.append((r, c))
++            finally:
++                work[r, c] = EMPTY
++        return result
++
++    def search(depth: int) -> Move | None:
++        tick()
++        # Các ô trống được liệt kê độc lập với vùng ứng viên của Alpha-Beta.
++        empties = [
++            (r, c)
++            for r in range(work.shape[0])
++            for c in range(work.shape[1])
++            if work[r, c] == EMPTY
++        ]
++        wins = winning(empties, player)
++        if wins:
++            return wins[0]
++        if depth == 0:
++            return None
++        enemy_wins = winning(empties, -player)
++        if len(enemy_wins) > 1:
++            return None
++        moves = enemy_wins or _neighbourhood(work, player, 2)
++        moves.sort(key=lambda m: score_move_local(work, m, player), reverse=True)
++        for r, c in moves:
++            tick()
++            work[r, c] = player
++            try:
++                remaining = [m for m in empties if m != (r, c)]
++                if winning(remaining, -player):
++                    continue
++                threats = winning(remaining, player)
++                if len(threats) >= 2:
++                    return (r, c)
++                if threats:
++                    replies = threats
++                elif open_four_moves(_cells_on_lines(work, r, c, win_length - 1)):
++                    replies = remaining
++                else:
++                    continue
++                proven = True
++                for br, bc in replies:
++                    tick()
++                    work[br, bc] = -player
++                    try:
++                        if search(depth - 1) is None:
++                            proven = False
++                            break
++                    finally:
++                        work[br, bc] = EMPTY
++                if proven:
++                    return (r, c)
++            finally:
++                work[r, c] = EMPTY
++        return None
++
++    try:
++        return search(max_depth)
++    except _VCFBudgetExceeded:
++        return None
++
++
+ def _check_positive_int(name: str, value: object) -> int:
+     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+         raise ValueError(f"{name} phải là số nguyên >= 1, nhận được {value!r}")
+@@ -384,6 +491,7 @@ class AlphaBetaGomoku(Agent):
+         use_threat_search: bool = False,
+         use_threat_eval: bool = False,
+         use_pvs: bool = False,
++        use_vct: bool = False,
+     ) -> None:
+         super().__init__()
+         self.radius = _check_positive_int("radius", radius)
+@@ -406,6 +514,7 @@ class AlphaBetaGomoku(Agent):
+         # hẹp (aspiration) thua 10/50 ván trước bản gốc nên đã bỏ.
+         self.use_threat_eval = _check_bool("use_threat_eval", use_threat_eval)
+         self.use_pvs = _check_bool("use_pvs", use_pvs)
++        self.use_vct = _check_bool("use_vct", use_vct)
+ 
+         self.last_value: float | None = None
+         self._tt: dict[int, TTEntry] = {}
+@@ -429,6 +538,7 @@ class AlphaBetaGomoku(Agent):
+             "use_threat_search": self.use_threat_search,
+             "use_threat_eval": self.use_threat_eval,
+             "use_pvs": self.use_pvs,
++            "use_vct": self.use_vct,
+         }
+ 
+     def clear_table(self) -> None:
+@@ -745,13 +855,14 @@ class AlphaBetaGomoku(Agent):
+         phản công tốt hơn, nên đã bị loại.
+         """
+         deadline = start_t + 0.08 * budget_time_s if budget_time_s is not None else None
+-        move = find_vcf(
++        search = find_vct if self.use_vct else find_vcf
++        move = search(
+             state.board,
+             state.current_player(),
+             win_length=win_length,
+             block_two_ends=block_two_ends,
+             deadline=deadline,
+-            max_nodes=1_500,
++            max_nodes=200_000 if self.use_vct and deadline is not None else 1_500,
+         )
+         if move is not None:
+             self._nodes = max(self._nodes, 1)
+@@ -813,7 +924,7 @@ class AlphaBetaGomoku(Agent):
+             }
+             return m0
+ 
+-        if self.use_threat_search:
++        if self.use_threat_search or self.use_vct:
+             threat = self._threat_search(state, start_t, budget_time_s, win_length, block_two_ends)
+             if threat is not None:
+                 return threat
+diff --git a/tests/test_alphabeta_gomoku.py b/tests/test_alphabeta_gomoku.py
+index 6ebb88e..6e58718 100644
+--- a/tests/test_alphabeta_gomoku.py
++++ b/tests/test_alphabeta_gomoku.py
+@@ -465,3 +465,70 @@ def test_search_upgrades_flags() -> None:
+     assert move in state.legal_moves()
+     with pytest.raises(ValueError):
+         AlphaBetaGomoku(use_pvs="yes")  # type: ignore[arg-type]
++
++
++@pytest.mark.parametrize("seed", range(10))
++def test_vct_open_threes_win_against_random_legal_defenses(seed: int) -> None:
++    """Kiểm chéo bằng luật Gomoku, thử các nước phòng thủ trên toàn bàn."""
++    import random
++
++    from src.agents.alphabeta_gomoku import find_vct
++
++    rng = random.Random(seed)
++    state = _position(
++        [(3, 2), (3, 4), (2, 3), (4, 3)],
++        [(0, 0), (0, 6), (6, 0), (6, 6)],
++        size=7,
++    )
++    before = state.board.copy()
++    first = find_vct(state.board, PLAYER_X, max_nodes=1_000_000, max_depth=3)
++    assert first == (3, 3)
++    assert np.array_equal(state.board, before)
++    state.play(first)
++    # Bao gồm mọi ô hợp lệ; seed chỉ quyết định thứ tự kiểm chéo.
++    replies = state.legal_moves()
++    rng.shuffle(replies)
++    for reply in replies:
++        trial = state.clone()
++        trial.play(reply)
++        assert trial.winner() != PLAYER_O
++        for _ in range(3):
++            move = find_vct(trial.board, PLAYER_X, max_nodes=1_000_000, max_depth=3)
++            assert move is not None
++            trial.play(move)
++            if trial.winner() == PLAYER_X:
++                break
++            # Dùng luật game để tìm ô thắng cần chặn, độc lập với bộ sinh đe dọa VCT.
++            threats = []
++            for candidate in trial.legal_moves():
++                board = trial.board.copy()
++                board[candidate] = PLAYER_X
++                winning = any(
++                    all(
++                        0 <= r + k * dr < 7
++                        and 0 <= c + k * dc < 7
++                        and board[r + k * dr, c + k * dc] == PLAYER_X
++                        for k in range(5)
++                    )
++                    for r in range(7)
++                    for c in range(7)
++                    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1))
++                )
++                if winning:
++                    threats.append(candidate)
++            trial.play(rng.choice(threats or trial.legal_moves()))
++            assert trial.winner() != PLAYER_O
++        assert trial.winner() == PLAYER_X
++
++
++def test_vct_budget_and_default() -> None:
++    import time
++
++    from src.agents.alphabeta_gomoku import find_vct
++
++    state = _position([(3, 2), (3, 4)], [(0, 0), (0, 6)], size=7)
++    before = state.board.copy()
++    assert not AlphaBetaGomoku().use_vct
++    assert find_vct(state.board, PLAYER_X, max_nodes=0) is None
++    assert find_vct(state.board, PLAYER_X, deadline=time.perf_counter() - 1) is None
++    assert np.array_equal(state.board, before)

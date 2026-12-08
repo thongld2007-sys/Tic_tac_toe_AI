@@ -1,0 +1,98 @@
+{
+  "seed": 2026,
+  "steps": [
+    {
+      "step": 0,
+      "score": 0.5,
+      "accepted": false,
+      "weights": {
+        "five": 1000000.0,
+        "open_four": 74488.716326,
+        "four": 15042.603067,
+        "open_three": 2160.433844,
+        "three": 196.601653,
+        "open_two": 55.719222,
+        "two": 16.504577
+      }
+    },
+    {
+      "step": 1,
+      "score": 0.5,
+      "accepted": false,
+      "weights": {
+        "five": 1000000.0,
+        "open_four": 63297.54895,
+        "four": 9909.462075,
+        "open_three": 1198.284067,
+        "three": 249.205248,
+        "open_two": 61.204108,
+        "two": 10.316422
+      }
+    },
+    {
+      "step": 2,
+      "score": 0.4583333333333333,
+      "accepted": false,
+      "weights": {
+        "five": 1000000.0,
+        "open_four": 73785.298736,
+        "four": 8743.020557,
+        "open_three": 1821.643831,
+        "three": 248.730104,
+        "open_two": 90.893114,
+        "two": 15.887212
+      }
+    },
+    {
+      "step": 3,
+      "score": 0.5,
+      "accepted": false,
+      "weights": {
+        "five": 1000000.0,
+        "open_four": 30698.787449,
+        "four": 6409.066932,
+        "open_three": 1366.783852,
+        "three": 259.348591,
+        "open_two": 56.98367,
+        "two": 13.951312
+      }
+    },
+    {
+      "step": 4,
+      "score": 0.5,
+      "accepted": false,
+      "weights": {
+        "five": 1000000.0,
+        "open_four": 31733.939408,
+        "four": 8352.09796,
+        "open_three": 1046.661173,
+        "three": 158.865019,
+        "open_two": 47.165059,
+        "two": 14.583438
+      }
+    },
+    {
+      "step": 5,
+      "score": 0.5,
+      "accepted": false,
+      "weights": {
+        "five": 1000000.0,
+        "open_four": 43835.503564,
+        "four": 4935.080902,
+        "open_three": 1007.186038,
+        "three": 140.381229,
+        "open_two": 37.302984,
+        "two": 7.28094
+      }
+    }
+  ],
+  "weights": {
+    "five": 1000000,
+    "open_four": 50000,
+    "four": 10000,
+    "open_three": 1000,
+    "three": 200,
+    "open_two": 50,
+    "two": 10
+  }
+}

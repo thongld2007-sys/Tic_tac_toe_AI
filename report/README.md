@@ -46,3 +46,14 @@ Theo đề bài của giảng viên:
    pdflatex main.tex
    pdflatex main.tex
    ```
+
+3. **Không cài TeX Live**: dùng [Tectonic](https://tectonic-typesetting.github.io/) (một file chạy,
+   tự tải gói khi cần). `main.tex` tự nhận ra XeTeX và dùng font TeX Gyre Termes (bản sao Times),
+   nên PDF giống bản pdfLaTeX:
+   ```bash
+   cd report
+   tectonic -X compile main.tex
+   ```
+
+Bản PDF đã biên dịch nằm tại `report/main.pdf`; biên dịch lại và commit file này mỗi khi sửa báo cáo.
+Bảng nào rộng hơn cột sẽ tự thu nhỏ vừa cột (`adjustbox`, `max width`); T2 và T7 trải hai cột.
